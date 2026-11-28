@@ -1,0 +1,8 @@
+/archive/
+/Train/
+/Validation/
+/mlruns*/
+mlflow.db
+__pycache__/
+*.keras
+*.h5
