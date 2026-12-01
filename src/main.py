@@ -15,7 +15,7 @@ from keras import layers
 from logger import mlflow_log
 from metrics import metric_calculation
 
-epochs = 15
+epochs = 3
 cur_path="E:/P2/Python/Plant_Dataset"
 directory = Path(cur_path+"/Train")
 db_path = Path(cur_path + "/mlflow.db").resolve().as_uri()
@@ -57,23 +57,28 @@ def cnn_model(X_train, y_train, X_test, y_test, class_names, cur_path):
 
     return model
 
+def load_image(path, label):
+    img = tf.io.read_file(path)
+    img = tf.image.decode_image(img, channels=3, expand_animations=False)
+    img = tf.image.resize(img, (224, 224))
+    return img, label
 
-def train_and_log_model(X_train, y_train, X_test, y_test, class_names, cur_path, model):
+def train_and_log_model(train_ds, val_ds, y_test, class_names, cur_path, model):
     
     mlflow.set_tracking_uri(f"sqlite:///{db_path.split(':///')[1]}")
-    exp_name = "plant_disease_experiment_6"
+    exp_name = "plant_disease_experiment_7"
     exp = mlflow.get_experiment_by_name(exp_name)
     if exp is None:
-        exp_id = mlflow.create_experiment(exp_name, artifact_location=cur_path + "/mlruns6")
+        exp_id = mlflow.create_experiment(exp_name, artifact_location=cur_path + "/mlruns7")
     else:
         exp_id = exp.experiment_id
 
     mlflow.set_experiment(experiment_id=exp_id)
 
     
-    with mlflow.start_run(run_name="Plant_Disease_Classification_6"):
-        history=model.fit(X_train, y_train, batch_size=64, epochs=epochs, validation_data=(X_test, y_test))
-        y_probs = model.predict(X_test, batch_size=64, verbose=0) #create a 2d array of probabilities for each class
+    with mlflow.start_run(run_name="Plant_Disease_Classification_7"):
+        history=model.fit(train_ds, batch_size=64, epochs=epochs, validation_data=val_ds)
+        y_probs = model.predict(val_ds, batch_size=64, verbose=0) #create a 2d array of probabilities for each class
         y_pred = np.argmax(y_probs, axis=1) #select the class with the highest probability for each sample
 
         confidences = np.max(y_probs, axis=1)
@@ -106,7 +111,7 @@ def train_and_log_model(X_train, y_train, X_test, y_test, class_names, cur_path,
 
 
 def main():
-    data=[]
+    paths=[]
     labels=[]
 
     d1={}
@@ -128,36 +133,42 @@ def main():
         if item.is_dir():
             k=item.name
             dir_path=cur_path+"/Train/"+k
-            images=os.listdir(dir_path)
-            for a in images:
+            for a in os.listdir(dir_path):
                 if not a.lower().endswith(valid_ext):
                     continue
-                try:
-                    image=Image.open(dir_path+'/'+a).convert("RGB")
-                    image=image.resize((224,224))
-                    image=np.array(image)
-                    data.append(image)
-                    labels.append(d1[k])
-                except Exception as e:
-                    print(f"Error loading {a}: {e}")
+                paths.append(dir_path + '/' + a)
+                labels.append(d1[k])
 
 
-    data=np.array(data)
+    paths=np.array(paths)
     labels=np.array(labels)
-    print(len(data), len(class_names))
+    print(len(paths), len(class_names))
 
-    X = np.array(data, dtype=np.uint8)
-    del data
+    
 
-    X_train, X_test, y_train, y_test=train_test_split(X, labels, test_size=0.2, random_state=42, stratify=labels)
+    X_train, X_test, y_train, y_test=train_test_split(paths, labels, test_size=0.2, random_state=42, stratify=labels)
 
     print(X_train.shape, X_test.shape, y_train.shape, y_test.shape)
 
     # X_train = X_train / 255.0
     # X_test = X_test / 255.0
 
+    AUTOTUNE = tf.data.AUTOTUNE
+    BATCH = 32
+
+    train_ds = (tf.data.Dataset.from_tensor_slices((X_train, y_train))
+            .shuffle(2000)
+            .map(load_image, num_parallel_calls=AUTOTUNE)
+            .batch(BATCH)
+            .prefetch(AUTOTUNE))
+
+    val_ds = (tf.data.Dataset.from_tensor_slices((X_test, y_test))
+          .map(load_image, num_parallel_calls=AUTOTUNE)
+          .batch(BATCH)
+          .prefetch(AUTOTUNE))
+
     model = cnn_model(X_train, y_train, X_test, y_test, class_names, cur_path)
-    train_and_log_model(X_train, y_train, X_test, y_test, class_names, cur_path, model)
+    train_and_log_model(train_ds, val_ds, y_test, class_names, cur_path, model)
 
 if __name__ == "__main__":
     main()
