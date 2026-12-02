@@ -1,0 +1,129 @@
+from contextlib import asynccontextmanager
+import io
+import json
+import os
+from pathlib import Path
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+import numpy as np
+from PIL import Image, ImageOps
+import tensorflow as tf
+
+# Configure paths and model input size via environment variables or defaults
+MODEL_PATH = os.getenv("PLANT_MODEL_PATH", "E:/P2/Python/Plant_Dataset/model.keras")
+CLASS_NAMES_PATH = os.getenv("PLANT_CLASS_NAMES_PATH", str(Path(__file__).with_name("class_names.json")))
+IMG_HEIGHT = int(os.getenv("PLANT_IMG_HEIGHT", "224"))
+IMG_WIDTH = int(os.getenv("PLANT_IMG_WIDTH", "224"))
+TOP_K = int(os.getenv("PLANT_TOP_K", "3"))
+
+state: dict = {}
+
+
+def load_class_names(path_str: str) -> list[str]:
+  path = Path(path_str)
+  if path.exists():
+    with path.open("r", encoding="utf-8") as f:
+      names = json.load(f)
+    if isinstance(names, list) and len(names) > 0:
+      return [str(x) for x in names]
+  raise RuntimeError(
+      f"Class names file not found or empty at '{path_str}'. "
+      "Create class_names.json with your ordered class labels."
+  )
+
+
+def preprocess_image(image_bytes: bytes) -> np.ndarray:
+  try:
+    image = Image.open(io.BytesIO(image_bytes))
+    # Respect EXIF orientation from phone/camera gallery photos
+    image = ImageOps.exif_transpose(image).convert("RGB")
+    image = image.resize((IMG_WIDTH, IMG_HEIGHT), Image.Resampling.BILINEAR)
+    arr = np.asarray(image, dtype=np.float32) 
+    return np.expand_dims(arr, axis=0)  # Shape: (1, H, W, 3)
+  except Exception as exc:
+    raise HTTPException(
+        status_code=400, detail=f"Invalid image file: {exc}"
+    ) from exc
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+  state["model"] = tf.keras.models.load_model(MODEL_PATH)
+  state["class_names"] = load_class_names(CLASS_NAMES_PATH)
+  yield
+  state.clear()
+
+
+app = FastAPI(title="Plant Disease Diagnostic API", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/")
+def serve_frontend():
+  return FileResponse(Path(__file__).with_name("index.html"))
+
+
+@app.get("/health")
+def health():
+  return {
+      "status": "ok",
+      "model_loaded": "model" in state,
+      "num_classes": len(state.get("class_names", [])),
+      "input_size": [IMG_HEIGHT, IMG_WIDTH],
+  }
+
+
+@app.post("/predict")
+async def predict(file: UploadFile = File(...)):
+  if file.content_type and not file.content_type.startswith("image/"):
+    raise HTTPException(
+        status_code=400, detail="Please upload a valid image file."
+    )
+
+  contents = await file.read()
+  if not contents:
+    raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+  batch = preprocess_image(contents)
+  model = state["model"]
+  class_names = state["class_names"]
+
+  probs = model(batch, training=False).numpy()[0]
+  if len(probs) != len(class_names):
+    raise HTTPException(
+        status_code=500,
+        detail=(
+            f"Model output size ({len(probs)}) does not match "
+            f"class_names length ({len(class_names)})."
+        ),
+    )
+
+  k = min(TOP_K, len(probs))
+  top_indices = np.argsort(probs)[::-1][:k]
+  top_predictions = [
+      {
+          "class_name": class_names[int(idx)],
+          "class_index": int(idx),
+          "confidence": round(float(probs[int(idx)]), 4),
+      }
+      for idx in top_indices
+  ]
+
+  best = top_predictions[0]
+  return {
+      "predicted_class": best["class_name"],
+      "confidence": best["confidence"],
+      "top_predictions": top_predictions,
+  }
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8000)

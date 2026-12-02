@@ -156,6 +156,9 @@ def main():
     AUTOTUNE = tf.data.AUTOTUNE
     BATCH = 32
 
+    print(d1)
+    print(class_names)
+
     train_ds = (tf.data.Dataset.from_tensor_slices((X_train, y_train))
             .shuffle(2000)
             .map(load_image, num_parallel_calls=AUTOTUNE)

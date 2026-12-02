@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Plant Disease Diagnostic</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: #caeef7;
+      color: #1b2a22;
+      display: flex;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 520px;
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.4rem; }
+    p.sub { margin: 0 0 20px; color: #52665b; font-size: 0.92rem; }
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+    input[type="file"] { flex: 1; min-width: 200px; }
+    button {
+      background: #237a4b;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { background: #9ab8a8; cursor: not-allowed; }
+    .preview-box {
+      display: none;
+      margin: 16px 0;
+      text-align: center;
+      background: #eef3f0;
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .preview-box img {
+      max-width: 100%;
+      max-height: 280px;
+      border-radius: 8px;
+      object-fit: contain;
+    }
+    .result-box {
+      display: none;
+      margin-top: 18px;
+      padding: 16px;
+      border-radius: 10px;
+      background: #f0f8f3;
+      border: 1px solid #cce5d6;
+    }
+    .pred-title { font-size: 1.1rem; font-weight: 700; color: #165b36; }
+    .pred-conf { font-size: 0.95rem; margin-top: 4px; color: #2b4135; }
+    .bar-row { margin-top: 12px; }
+    .bar-label { display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px; }
+    .bar-track { height: 8px; background: #dcebe2; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; background: #237a4b; }
+    .error { color: #b42318; background: #fef3f2; border-color: #fecdca; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Plant Disease Diagnostic</h1>
+    <p class="sub">Select a leaf image from your gallery to run model inference.</p>
+
+    <div class="controls">
+      <input id="imageInput" type="file" accept="image/*" />
+      <button id="predictBtn" type="button" disabled>Analyze Leaf</button>
+    </div>
+
+    <div id="previewBox" class="preview-box">
+      <img id="previewImg" alt="Selected leaf preview" />
+    </div>
+
+    <div id="resultBox" class="result-box"></div>
+  </div>
+
+  <script>
+    const imageInput = document.getElementById("imageInput");
+    const predictBtn = document.getElementById("predictBtn");
+    const previewBox = document.getElementById("previewBox");
+    const previewImg = document.getElementById("previewImg");
+    const resultBox = document.getElementById("resultBox");
+
+    let selectedFile = null;
+
+    imageInput.addEventListener("change", (event) => {
+      selectedFile = event.target.files[0] || null;
+      resultBox.style.display = "none";
+      resultBox.classList.remove("error");
+
+      if (!selectedFile) {
+        previewBox.style.display = "none";
+        predictBtn.disabled = true;
+        return;
+      }
+
+      previewImg.src = URL.createObjectURL(selectedFile);
+      previewBox.style.display = "block";
+      predictBtn.disabled = false;
+    });
+
+    predictBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+
+      predictBtn.disabled = true;
+      predictBtn.textContent = "Analyzing...";
+      resultBox.style.display = "none";
+      resultBox.classList.remove("error");
+
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+
+      try {
+        const res = await fetch("http://127.0.0.1:8000/predict", {
+          method: "POST",
+          body: formData,
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.detail || "Prediction request failed.");
+        }
+
+        const pct = (data.confidence * 100).toFixed(2);
+        const barsHtml = (data.top_predictions || [])
+          .map((item) => {
+            const itemPct = (item.confidence * 100).toFixed(2);
+            return `
+              <div class="bar-row">
+                <div class="bar-label">
+                  <span>${item.class_name}</span>
+                  <span>${itemPct}%</span>
+                </div>
+                <div class="bar-track">
+                  <div class="bar-fill" style="width: ${itemPct}%"></div>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+
+        resultBox.innerHTML = `
+          <div class="pred-title">Prediction: ${data.predicted_class}</div>
+          <div class="pred-conf">Confidence: ${pct}%</div>
+          ${barsHtml}
+        `;
+        resultBox.style.display = "block";
+      } catch (err) {
+        resultBox.textContent = err.message;
+        resultBox.classList.add("error");
+        resultBox.style.display = "block";
+      } finally {
+        predictBtn.disabled = false;
+        predictBtn.textContent = "Analyze Leaf";
+      }
+    });
+  </script>
+</body>
+</html>
