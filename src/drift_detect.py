@@ -133,5 +133,11 @@ if __name__ == "__main__":
         model=model,
         dataset=val_ds,
         class_names=class_names,
-        output_csv=CUR_PATH + "/reports/validation_results_ref.csv"
+        output_csv=CUR_PATH + "/reports/validation_results_ref_2.csv"
     )
+
+    eval_ds = val_ds.map(lambda img, label, path: (img, label))
+
+    results = model.evaluate(eval_ds, return_dict=True)
+    print(results)
+ 

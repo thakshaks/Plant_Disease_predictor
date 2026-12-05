@@ -2,8 +2,8 @@ from evidently import Report
 from evidently.presets import DataDriftPreset
 import pandas as pd
 
-reference_df = pd.read_csv("E:/P2/Python/Plant_Dataset/validation_results.csv")
-current_df = pd.read_csv("E:/P2/Python/Plant_Dataset/reports/val_curr.csv")
+reference_df = pd.read_csv("E:/P2/Python/Plant_Dataset/reports/validation_results_ref_2.csv")
+current_df = pd.read_csv("E:/P2/Python/Plant_Dataset/reports/validation_results.csv")
 
 drift_cols = [
     "predicted_class",
