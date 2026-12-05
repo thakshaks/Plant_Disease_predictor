@@ -36,6 +36,14 @@
       cursor: pointer;
     }
     button:disabled { background: #9ab8a8; cursor: not-allowed; }
+    button.secondary {
+      background: #b42318;
+      margin-top: 10px;
+      width: 100%;
+    }
+    button.secondary:hover:not(:disabled) {
+      background: #911c12;
+    }
     .preview-box {
       display: none;
       margin: 16px 0;
@@ -60,11 +68,46 @@
     }
     .pred-title { font-size: 1.1rem; font-weight: 700; color: #165b36; }
     .pred-conf { font-size: 0.95rem; margin-top: 4px; color: #2b4135; }
-    .bar-row { margin-top: 12px; }
+    .all-bars {
+      max-height: 260px;
+      overflow-y: auto;
+      margin-top: 10px;
+      padding-right: 6px;
+    }
+    .bar-row { margin-top: 10px; }
     .bar-label { display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px; }
     .bar-track { height: 8px; background: #dcebe2; border-radius: 999px; overflow: hidden; }
     .bar-fill { height: 100%; background: #237a4b; }
     .error { color: #b42318; background: #fef3f2; border-color: #fecdca; }
+
+    .feedback-box {
+      display: none;
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid #e2ece6;
+    }
+    .feedback-label {
+      display: block;
+      font-size: 0.88rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: #2b4135;
+    }
+    select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #c6d6cd;
+      background: #fff;
+      color: #1b2a22;
+      font-size: 0.92rem;
+    }
+    .status-msg {
+      margin-top: 10px;
+      font-size: 0.88rem;
+      font-weight: 500;
+      color: #165b36;
+    }
   </style>
 </head>
 <body>
@@ -82,21 +125,76 @@
     </div>
 
     <div id="resultBox" class="result-box"></div>
+
+    <div id="feedbackBox" class="feedback-box">
+      <label for="diseaseSelect" class="feedback-label">
+        Select actual disease (if prediction is wrong):
+      </label>
+      <select id="diseaseSelect">
+        <option value="">-- Choose disease class --</option>
+      </select>
+      <button id="incorrectBtn" class="secondary" type="button">
+        Report Incorrect Prediction
+      </button>
+      <div id="feedbackStatus" class="status-msg"></div>
+    </div>
   </div>
 
   <script>
+    const API_BASE = "http://127.0.0.1:8000";
+
+    // Fallback list used if /predict doesn't return all classes
+    const FALLBACK_DISEASES = [
+      "Healthy",
+      "Bacterial Blight",
+      "Early Blight",
+      "Late Blight",
+      "Leaf Mold",
+      "Powdery Mildew",
+      "Rust",
+      "Target Spot"
+    ];
+
     const imageInput = document.getElementById("imageInput");
     const predictBtn = document.getElementById("predictBtn");
     const previewBox = document.getElementById("previewBox");
     const previewImg = document.getElementById("previewImg");
     const resultBox = document.getElementById("resultBox");
+    const feedbackBox = document.getElementById("feedbackBox");
+    const diseaseSelect = document.getElementById("diseaseSelect");
+    const incorrectBtn = document.getElementById("incorrectBtn");
+    const feedbackStatus = document.getElementById("feedbackStatus");
 
     let selectedFile = null;
+    let lastPrediction = null;
+
+    function populateDiseaseDropdown(classes) {
+      const uniqueClasses = [...new Set((classes || []).filter(Boolean))];
+      const list = (uniqueClasses.length > 0 ? uniqueClasses : FALLBACK_DISEASES).sort((a, b) =>
+        a.localeCompare(b)
+      );
+
+      diseaseSelect.innerHTML = `<option value="">-- Choose actual disease class --</option>`;
+      list.forEach((cls) => {
+        const opt = document.createElement("option");
+        opt.value = cls;
+        opt.textContent = cls;
+        diseaseSelect.appendChild(opt);
+      });
+    }
+
+    // Initialize dropdown on page load
+    populateDiseaseDropdown(FALLBACK_DISEASES);
 
     imageInput.addEventListener("change", (event) => {
       selectedFile = event.target.files[0] || null;
+      lastPrediction = null;
+
       resultBox.style.display = "none";
       resultBox.classList.remove("error");
+      feedbackBox.style.display = "none";
+      feedbackStatus.textContent = "";
+      diseaseSelect.value = "";
 
       if (!selectedFile) {
         previewBox.style.display = "none";
@@ -116,12 +214,14 @@
       predictBtn.textContent = "Analyzing...";
       resultBox.style.display = "none";
       resultBox.classList.remove("error");
+      feedbackBox.style.display = "none";
+      feedbackStatus.textContent = "";
 
       const formData = new FormData();
       formData.append("file", selectedFile);
 
       try {
-        const res = await fetch("http://127.0.0.1:8000/predict", {
+        const res = await fetch(`${API_BASE}/predict`, {
           method: "POST",
           body: formData,
         });
@@ -131,8 +231,17 @@
           throw new Error(data.detail || "Prediction request failed.");
         }
 
+        lastPrediction = data;
+
+        const fullList = data.all_predictions || data.top_predictions || [];
+        const backendClasses =
+          data.all_classes ||
+          data.classes ||
+          fullList.map((item) => item.class_name);
+        populateDiseaseDropdown(backendClasses);
+
         const pct = (data.confidence * 100).toFixed(2);
-        const barsHtml = (data.top_predictions || [])
+        const barsHtml = fullList
           .map((item) => {
             const itemPct = (item.confidence * 100).toFixed(2);
             return `
@@ -151,10 +260,11 @@
 
         resultBox.innerHTML = `
           <div class="pred-title">Prediction: ${data.predicted_class}</div>
-          <div class="pred-conf">Confidence: ${pct}%</div>
-          ${barsHtml}
+          <div class="pred-conf">Confidence: ${pct}% (${fullList.length} classes shown)</div>
+          <div class="all-bars">${barsHtml}</div>
         `;
         resultBox.style.display = "block";
+        feedbackBox.style.display = "block";
       } catch (err) {
         resultBox.textContent = err.message;
         resultBox.classList.add("error");
@@ -162,6 +272,50 @@
       } finally {
         predictBtn.disabled = false;
         predictBtn.textContent = "Analyze Leaf";
+      }
+    });
+
+    incorrectBtn.addEventListener("click", async () => {
+      if (!selectedFile || !lastPrediction) return;
+
+      const correctedClass = diseaseSelect.value;
+      if (!correctedClass) {
+        feedbackStatus.style.color = "#b42318";
+        feedbackStatus.textContent = "Please select the actual disease from the dropdown first.";
+        return;
+      }
+
+      incorrectBtn.disabled = true;
+      incorrectBtn.textContent = "Submitting...";
+      feedbackStatus.style.color = "#165b36";
+      feedbackStatus.textContent = "";
+
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+      formData.append("predicted_class", lastPrediction.predicted_class || "");
+      formData.append("confidence", String(lastPrediction.confidence ?? ""));
+      formData.append("corrected_class", correctedClass);
+
+      try {
+        const res = await fetch(`${API_BASE}/feedback`, {
+          method: "POST",
+          body: formData,
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.detail || "Failed to submit feedback.");
+        }
+
+        feedbackStatus.style.color = "#165b36";
+        feedbackStatus.textContent =
+          data.message || `Reported as "${correctedClass}" and queued for review.`;
+      } catch (err) {
+        feedbackStatus.style.color = "#b42318";
+        feedbackStatus.textContent = err.message;
+      } finally {
+        incorrectBtn.disabled = false;
+        incorrectBtn.textContent = "Report Incorrect Prediction";
       }
     });
   </script>
