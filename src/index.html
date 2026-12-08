@@ -80,6 +80,42 @@
     .bar-fill { height: 100%; background: #237a4b; }
     .error { color: #b42318; background: #fef3f2; border-color: #fecdca; }
 
+    .desc-box {
+      display: none;
+      margin-top: 18px;
+      padding: 16px;
+      border-radius: 10px;
+      background: #f7faf8;
+      border: 1px solid #d5e2da;
+    }
+    .desc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .desc-title {
+      font-size: 1rem;
+      font-weight: 700;
+      color: #1b2a22;
+    }
+    .desc-badge {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #237a4b;
+      background: #e3f2e9;
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+    .desc-body {
+      max-height: 220px;
+      overflow-y: auto;
+      font-size: 0.9rem;
+      line-height: 1.5;
+      color: #2b4135;
+      white-space: pre-line;
+    }
+
     .feedback-box {
       display: none;
       margin-top: 18px;
@@ -126,6 +162,14 @@
 
     <div id="resultBox" class="result-box"></div>
 
+    <div id="descBox" class="desc-box">
+      <div class="desc-header">
+        <span id="descTitle" class="desc-title">Disease Overview</span>
+        <span class="desc-badge">LLM Summary</span>
+      </div>
+      <div id="descBody" class="desc-body">Loading disease information...</div>
+    </div>
+
     <div id="feedbackBox" class="feedback-box">
       <label for="diseaseSelect" class="feedback-label">
         Select actual disease (if prediction is wrong):
@@ -143,7 +187,6 @@
   <script>
     const API_BASE = "http://127.0.0.1:8000";
 
-    // Fallback list used if /predict doesn't return all classes
     const FALLBACK_DISEASES = [
       "Healthy",
       "Bacterial Blight",
@@ -160,6 +203,9 @@
     const previewBox = document.getElementById("previewBox");
     const previewImg = document.getElementById("previewImg");
     const resultBox = document.getElementById("resultBox");
+    const descBox = document.getElementById("descBox");
+    const descTitle = document.getElementById("descTitle");
+    const descBody = document.getElementById("descBody");
     const feedbackBox = document.getElementById("feedbackBox");
     const diseaseSelect = document.getElementById("diseaseSelect");
     const incorrectBtn = document.getElementById("incorrectBtn");
@@ -167,6 +213,7 @@
 
     let selectedFile = null;
     let lastPrediction = null;
+    const descriptionCache = {};
 
     function populateDiseaseDropdown(classes) {
       const uniqueClasses = [...new Set((classes || []).filter(Boolean))];
@@ -183,8 +230,43 @@
       });
     }
 
-    // Initialize dropdown on page load
     populateDiseaseDropdown(FALLBACK_DISEASES);
+
+    async function loadDiseaseDescription(diseaseName) {
+      if (!diseaseName) {
+        descBox.style.display = "none";
+        return;
+      }
+
+      descTitle.textContent = `${diseaseName} — Overview`;
+      descBox.style.display = "block";
+
+      if (descriptionCache[diseaseName]) {
+        descBody.textContent = descriptionCache[diseaseName];
+        return;
+      }
+
+      descBody.textContent = `Generating description for ${diseaseName}...`;
+
+      try {
+        const res = await fetch(`${API_BASE}/disease-info`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ disease_name: diseaseName }),
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.detail || "Could not fetch disease description.");
+        }
+
+        const text = data.description || data.summary || "No description returned.";
+        descriptionCache[diseaseName] = text;
+        descBody.textContent = text;
+      } catch (err) {
+        descBody.textContent = `Unable to load description: ${err.message}`;
+      }
+    }
 
     imageInput.addEventListener("change", (event) => {
       selectedFile = event.target.files[0] || null;
@@ -192,6 +274,7 @@
 
       resultBox.style.display = "none";
       resultBox.classList.remove("error");
+      descBox.style.display = "none";
       feedbackBox.style.display = "none";
       feedbackStatus.textContent = "";
       diseaseSelect.value = "";
@@ -214,6 +297,7 @@
       predictBtn.textContent = "Analyzing...";
       resultBox.style.display = "none";
       resultBox.classList.remove("error");
+      descBox.style.display = "none";
       feedbackBox.style.display = "none";
       feedbackStatus.textContent = "";
 
@@ -265,6 +349,9 @@
         `;
         resultBox.style.display = "block";
         feedbackBox.style.display = "block";
+
+        // Fetch LLM description for the predicted disease
+        loadDiseaseDescription(data.predicted_class);
       } catch (err) {
         resultBox.textContent = err.message;
         resultBox.classList.add("error");

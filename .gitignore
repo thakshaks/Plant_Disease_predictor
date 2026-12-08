@@ -6,3 +6,4 @@ mlflow.db
 __pycache__/
 *.keras
 *.h5
+.env

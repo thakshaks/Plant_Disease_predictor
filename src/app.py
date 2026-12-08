@@ -9,6 +9,11 @@ from fastapi.responses import FileResponse
 import numpy as np
 from PIL import Image, ImageOps
 import tensorflow as tf
+from llm_call import call_llm
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+router = APIRouter()
 
 # Configure paths and model input size via environment variables or defaults
 MODEL_PATH = os.getenv("PLANT_MODEL_PATH", "E:/P2/Python/Plant_Dataset/model.keras")
@@ -18,6 +23,10 @@ IMG_WIDTH = int(os.getenv("PLANT_IMG_WIDTH", "224"))
 TOP_K = int(os.getenv("PLANT_TOP_K", "3"))
 
 state: dict = {}
+disease_info_cache: dict[str, str] = {}
+
+class DiseaseInfoRequest(BaseModel):
+  disease_name: str
 
 
 def load_class_names(path_str: str) -> list[str]:
@@ -118,11 +127,33 @@ async def predict(file: UploadFile = File(...)):
   ]
 
   best = top_predictions[0]
+  
   return {
       "predicted_class": best["class_name"],
       "confidence": best["confidence"],
       "top_predictions": top_predictions,
   }
+
+@app.post("/disease-info")
+def disease_info(req: DiseaseInfoRequest):
+  name = req.disease_name.strip()
+  if not name:
+    return {"description": "No disease name provided."}
+
+  if name in disease_info_cache:
+    return {"description": disease_info_cache[name]}
+
+  prompt = (
+      f"Give a concise, helpful overview of the plant condition '{name}': "
+      f"visible leaf symptoms, common causes, and basic preventive/cultural care."
+  
+  )
+  # Call your LLM client here and return its text response
+  llm_text = call_llm(prompt)
+  print(f"\nLLM response for '{req.disease_name}': {llm_text}")
+  disease_info_cache[name] = llm_text
+  return {"description": llm_text}
+
 
 if __name__ == "__main__":
     import uvicorn
