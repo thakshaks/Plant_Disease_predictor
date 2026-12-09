@@ -3,7 +3,7 @@ import io
 import json
 import os
 from pathlib import Path
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 import numpy as np
@@ -12,6 +12,7 @@ import tensorflow as tf
 from llm_call import call_llm
 from fastapi import APIRouter
 from pydantic import BaseModel
+import uuid
 
 router = APIRouter()
 
@@ -21,6 +22,11 @@ CLASS_NAMES_PATH = os.getenv("PLANT_CLASS_NAMES_PATH", str(Path(__file__).with_n
 IMG_HEIGHT = int(os.getenv("PLANT_IMG_HEIGHT", "224"))
 IMG_WIDTH = int(os.getenv("PLANT_IMG_WIDTH", "224"))
 TOP_K = int(os.getenv("PLANT_TOP_K", "3"))
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+REVIEW_DIR = BASE_DIR / "review"
+REVIEW_IMAGES_DIR = REVIEW_DIR / "images"
+REVIEW_QUEUE_FILE = REVIEW_DIR / "pending_feedback.jsonl"
 
 state: dict = {}
 disease_info_cache: dict[str, str] = {}
@@ -154,6 +160,46 @@ def disease_info(req: DiseaseInfoRequest):
   disease_info_cache[name] = llm_text
   return {"description": llm_text}
 
+@app.post("/feedback")
+async def submit_feedback(
+    file: UploadFile = File(...),
+    predicted_class: str = Form(""),
+    confidence: str = Form(""),
+    corrected_class: str = Form(...),
+):
+  if not corrected_class.strip():
+      raise HTTPException(
+          status_code=400, detail="corrected_class is required."
+    )
+
+  REVIEW_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+  REVIEW_DIR.mkdir(parents=True, exist_ok=True)
+
+  ext = Path(file.filename or "leaf.jpg").suffix or ".jpg"
+  sample_id = str(uuid.uuid4())
+  saved_image_path = REVIEW_IMAGES_DIR / f"{sample_id}{ext}"
+
+  content = await file.read()
+  saved_image_path.write_bytes(content)
+
+  record = {
+      "id": sample_id,
+      "image_path": str(saved_image_path),
+      "predicted_class": predicted_class,
+      "confidence": confidence,
+      "corrected_class": corrected_class.strip(),
+      "status": "pending_admin_review",
+  }
+
+  with REVIEW_QUEUE_FILE.open("a", encoding="utf-8") as f:
+    f.write(json.dumps(record) + "\n")
+
+  return {
+      "message": (
+          f'Saved feedback as "{corrected_class.strip()}" for admin review.'
+      ),
+      "id": sample_id,
+  }
 
 if __name__ == "__main__":
     import uvicorn

@@ -1,7 +1,9 @@
 from google import genai
 import os
 import time
+from dotenv import load_dotenv
 
+load_dotenv()
 
 client = genai.Client(api_key=os.environ.get("GOOGLE_API_KEY"))
 

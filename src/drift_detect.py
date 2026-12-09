@@ -5,7 +5,7 @@ import pandas as pd
 from pathlib import Path
 
 CUR_PATH = "E:/P2/Python/Plant_Dataset"
-TRAIN_DIR = Path(CUR_PATH + "/Train")
+TRAIN_DIR = Path(CUR_PATH + "/Validation")
 VALID_EXT = (".jpg", ".jpeg", ".png", ".bmp", ".jfif")
 IMG_SIZE = (224, 224)
 BATCH_SIZE = 32
@@ -90,7 +90,7 @@ def build_validation_dataset(
     for item in data_dir.iterdir():
         if item.is_dir():
             k=item.name
-            dir_path=CUR_PATH+"/Train/"+k
+            dir_path=CUR_PATH+"/Validation/"+k
             for a in os.listdir(dir_path):
                 if not a.lower().endswith(VALID_EXT):
                     continue
@@ -133,7 +133,7 @@ if __name__ == "__main__":
         model=model,
         dataset=val_ds,
         class_names=class_names,
-        output_csv=CUR_PATH + "/reports/validation_results_ref_2.csv"
+        output_csv=CUR_PATH + "/reports/validation_results_2.csv"
     )
 
     eval_ds = val_ds.map(lambda img, label, path: (img, label))
