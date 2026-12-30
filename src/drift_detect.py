@@ -121,23 +121,23 @@ def build_validation_dataset(
 
 if __name__ == "__main__":
     val_ds, class_names = build_validation_dataset(CUR_PATH, TRAIN_DIR, IMG_SIZE, BATCH_SIZE, shuffle=False)
-    print(f"Found {len(class_names)} classes.")
+    print(f"Found {len(class_names)} classes.", class_names)
     
-    for img_batch, label_batch, path_batch in val_ds.take(1):
-        print("Batch shapes:", img_batch.shape, label_batch.shape, path_batch.shape)
+    # for img_batch, label_batch, path_batch in val_ds.take(1):
+    #     print("Batch shapes:", img_batch.shape, label_batch.shape, path_batch.shape)
 
     
-    model = tf.keras.models.load_model(CUR_PATH + "/model.keras")
+    # model = tf.keras.models.load_model(CUR_PATH + "/model.keras")
 
-    df= run_batch_predictions(
-        model=model,
-        dataset=val_ds,
-        class_names=class_names,
-        output_csv=CUR_PATH + "/reports/validation_results_2.csv"
-    )
+    # df= run_batch_predictions(
+    #     model=model,
+    #     dataset=val_ds,
+    #     class_names=class_names,
+    #     output_csv=CUR_PATH + "/reports/validation_results_2.csv"
+    # )
 
-    eval_ds = val_ds.map(lambda img, label, path: (img, label))
+    # eval_ds = val_ds.map(lambda img, label, path: (img, label))
 
-    results = model.evaluate(eval_ds, return_dict=True)
-    print(results)
+    # results = model.evaluate(eval_ds, return_dict=True)
+    # print(results)
  

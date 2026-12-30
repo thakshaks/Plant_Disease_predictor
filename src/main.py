@@ -15,7 +15,7 @@ from keras import layers
 from logger import mlflow_log
 from metrics import metric_calculation
 
-epochs = 3
+epochs = 10
 cur_path="E:/P2/Python/Plant_Dataset"
 directory = Path(cur_path+"/Train")
 db_path = Path(cur_path + "/mlflow.db").resolve().as_uri()
