@@ -14,3 +14,4 @@ The top prediction is also sent to a LLM to get information about that disease.
 Users can provide feedback when the predictions are incorrect.
 
 The report containing information about training, API endpoints can be found below:
+https://github.com/thakshaks/Plant_Disease_predictor/blob/main/Report.docx
